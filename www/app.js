@@ -411,7 +411,7 @@ function settingsView(){const S=ST.settings;const r=(a,ic,t,s,bg='var(--chipbg)'
   <div class="cap" style="margin-bottom:7px">Money</div><div class="tile list" style="margin-bottom:14px">
   ${r('name','👤','Your name',esc(S.name))}${r('budget','💰','Monthly budget',f(S.budget))}${r('sources','💼','Income sources',(S.sources||[]).map(s=>esc(s.name)).join(', ')||'None yet','#EAF3DE')}${r('subs','🔁','Subscriptions',act+' active')}${r('loans','🤝','Lent and borrowed',open.length?f(sum(open.filter(l=>l.dir=='lent')))+' owed to you':'Nothing open','#FAEEDA')}${r('cats','🏷️','Categories and limits',Object.keys(S.limits||{}).filter(k=>+S.limits[k]).length+' limits set','#EEEDFE')}</div>
   <div class="cap" style="margin-bottom:7px">App</div><div class="tile list" style="margin-bottom:14px">
-  ${NATIVE?r('smsperm','✉️','SMS reading (beta)',S.smsOk?'On':'Off'):''}${r('sms','📋','Paste bank SMS','Add from copied messages')}${r('sheet','📗','Google Sheet backup',S.sheetUrl?'On':'Off · optional')}${r('backup','💾','Backup and restore','Copy all your data, or restore it')}${r('export','📤','Export as spreadsheet','CSV for Sheets or Excel')}${r('importcsv','📥','Import entries','From a CSV')}${r('share','🔗','Share Gullak','Send the download link')}${NATIVE?r('checkupd','⬆️','Version 2.0.'+esc(BUILD),ST.update?'<span style="color:var(--clay);font-weight:600">Update available · 2.0.'+ST.update.n+'</span>':'Check for updates'):''}</div>`}
+  ${r('sms','📋','Paste bank SMS','Add from copied messages')}${r('sheet','📗','Google Sheet backup',S.sheetUrl?'On':'Off · optional')}${r('backup','💾','Backup and restore','Copy all your data, or restore it')}${r('export','📤','Export as spreadsheet','CSV for Sheets or Excel')}${r('importcsv','📥','Import entries','From a CSV')}${r('share','🔗','Share Gullak','Send the download link')}${NATIVE?r('checkupd','⬆️','Version 2.0.'+esc(BUILD),ST.update?'<span style="color:var(--clay);font-weight:600">Update available · 2.0.'+ST.update.n+'</span>':'Check for updates'):''}</div>`}
 
 /* ---------- sheets ---------- */
 function sheet(html){const s=document.getElementById('sh');s.innerHTML=`<div class="sheet" role="dialog">${html}</div>`;s.classList.add('show')}
@@ -630,9 +630,9 @@ document.addEventListener('click',async ev=>{const sh=document.getElementById('s
 /* ---------- start ---------- */
 async function takeShared(x){if(!x||!x.data)return;if(!ST.settings.name)return;closeSheet();openBill();await startBill({mime:/pdf/.test(x.mime||'')?'application/pdf':(x.mime||'image/jpeg'),data:x.data,name:x.name,preview:/^image\//.test(x.mime||'')?'data:'+x.mime+';base64,'+x.data:null})}
 async function init(){load();render();if(!ST.settings.name)return;runAuto();
-  if(NATIVE){listenSms();scanSms();checkUpdate();
+  if(NATIVE){checkUpdate();
     if(ShareIn){try{ShareIn.addListener('shared',x=>takeShared(x));const x=await ShareIn.getShared();if(x&&x.data)takeShared(x)}catch(e){}}
-    if(CApp){CApp.addListener('appStateChange',s=>{if(s.isActive){scanSms();runAuto();if(window._waitInstall&&document.getElementById('updbox')){window._waitInstall=false;doUpdate()}}});
+    if(CApp){CApp.addListener('appStateChange',s=>{if(s.isActive){runAuto();if(window._waitInstall&&document.getElementById('updbox')){window._waitInstall=false;doUpdate()}}});
       CApp.addListener('backButton',()=>{if(document.getElementById('sh').classList.contains('show')){closeSheet();return}if(OV){if(OV.k=='bill'&&B&&B.stage=='edit'&&B.file&&!B.entryId){B.stage='pick';B.file=null;renderOV();return}closeOV();return}if(UI.tab!='home'){go('home');return}CApp.exitApp()})}}
   else if('serviceWorker' in navigator&&location.protocol=='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{})}
   if(ST.settings.sheetUrl)fetchReviews()}

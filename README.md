@@ -18,7 +18,7 @@ Updates: the app tells you when a new version is out. Install it over the old on
 - **Earnings:** each client or source gets its own color, with monthly totals, a 6-month view, average per month, last payment and a "paying late" flag
 - **Insights:** spending by category with limits, what you actually buy (from bills), wants %, no-spend days, subscriptions, how you paid, last 6 months, biggest expenses
 - **Reviews (AI):** an honest review of any month, and ask questions about your own money
-- **Lent and borrowed, subscriptions, backup and restore, CSV export and import, optional [Google Sheet backup](SETUP-SHEET.md), SMS reading (beta, Android)**
+- **Lent and borrowed, subscriptions, backup and restore, CSV export and import, optional [Google Sheet backup](SETUP-SHEET.md), paste bank SMS to add payments**
 
 AI features use Google Gemini with your own free key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey) (Settings → AI bill reading). Everything else works without it.
 
