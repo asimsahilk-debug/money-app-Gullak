@@ -34,7 +34,7 @@ jobs:
         run: npm ci
 
       - name: Stamp version into the app
-        run: sed -i "s/__BUILD__/${{ github.run_number }}/g; s#__REPO__#${{ github.repository }}#g" www/index.html www/sw.js
+        run: sed -i "s/__BUILD__/${{ github.run_number }}/g; s#__REPO__#${{ github.repository }}#g" www/app.js www/sw.js
 
       - name: Copy web app into Android project
         run: npx cap sync android
