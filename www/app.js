@@ -5,7 +5,7 @@
 const BUILD='__BUILD__',REPO='__REPO__';
 const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const Plug=n=>NATIVE&&window.Capacitor.registerPlugin?window.Capacitor.registerPlugin(n):null;
-const SMS=Plug('SmsReader'),CApp=Plug('App'),CBrowser=Plug('Browser'),ShareIn=Plug('ShareIn');
+const SMS=Plug('SmsReader'),CApp=Plug('App'),CBrowser=Plug('Browser'),ShareIn=Plug('ShareIn'),Updater=Plug('Updater');
 const KEY='moneyApp.v1';
 let syncT=null,autoDone=false;
 
@@ -114,7 +114,7 @@ function groupedList(es,limit){const g={};sortDesc(es).slice(0,limit||1e9).forEa
 function home(){const m=UI.month,D=monthData(m),p=D.budget?Math.min(100,D.spent/D.budget*100):0,now=new Date();
   const capTxt=D.cur?now.toLocaleString('en-IN',{weekday:'long',day:'numeric',month:'short'}):mName(m);
   let h=head(capTxt,esc(ST.settings.name||'Gullak'),monthChip()+`<button class="av" data-a="settings" aria-label="Settings">${esc((ST.settings.name||'G')[0].toUpperCase())}</button>`);
-  if(ST.update)h+=`<button class="tile pad r" data-a="update" style="width:100%;margin-bottom:12px;background:var(--goodBg);border-color:transparent"><span style="font-size:22px">⬆️</span><div class="f1"><div style="font-weight:600">Update available</div><div class="m">Version 2.0.${ST.update.n}. Tap to download, your data stays.</div></div>${I('fwd',18)}</button>`;
+  if(ST.update)h+=`<button class="tile pad r" data-a="update" style="width:100%;margin-bottom:12px;background:var(--goodBg);border-color:transparent"><span style="font-size:22px">⬆️</span><div class="f1"><div style="font-weight:600">Update available</div><div class="m">Version 2.0.${ST.update.n}. Tap to update, your data stays.</div></div>${I('fwd',18)}</button>`;
   h+=pendingCard();
   const over=D.left<0;
   h+=`<div class="pot"><div class="neck"><div class="lip"><div class="slot"></div></div><div class="throat"></div></div><div class="lay1"></div><div class="lay2"></div>
@@ -407,7 +407,7 @@ function settingsView(){const S=ST.settings;const r=(a,ic,t,s,bg='var(--chipbg)'
   <div class="cap" style="margin-bottom:7px">Money</div><div class="tile list" style="margin-bottom:14px">
   ${r('name','👤','Your name',esc(S.name))}${r('budget','💰','Monthly budget',f(S.budget))}${r('sources','💼','Income sources',(S.sources||[]).map(s=>esc(s.name)).join(', ')||'None yet','#EAF3DE')}${r('subs','🔁','Subscriptions',act+' active')}${r('loans','🤝','Lent and borrowed',open.length?f(sum(open.filter(l=>l.dir=='lent')))+' owed to you':'Nothing open','#FAEEDA')}${r('cats','🏷️','Categories and limits',Object.keys(S.limits||{}).filter(k=>+S.limits[k]).length+' limits set','#EEEDFE')}</div>
   <div class="cap" style="margin-bottom:7px">App</div><div class="tile list" style="margin-bottom:14px">
-  ${NATIVE?r('smsperm','✉️','SMS reading (beta)',S.smsOk?'On':'Off'):''}${r('sms','📋','Paste bank SMS','Add from copied messages')}${r('sheet','📗','Google Sheet backup',S.sheetUrl?'On':'Off · optional')}${r('backup','💾','Backup and restore','Copy all your data, or restore it')}${r('export','📤','Export as spreadsheet','CSV for Sheets or Excel')}${r('importcsv','📥','Import entries','From a CSV')}${r('share','🔗','Share Gullak','Send the download link')}${NATIVE?r('checkupd','⬆️','Version 2.0.'+esc(BUILD),'Check for updates'):''}</div>`}
+  ${NATIVE?r('smsperm','✉️','SMS reading (beta)',S.smsOk?'On':'Off'):''}${r('sms','📋','Paste bank SMS','Add from copied messages')}${r('sheet','📗','Google Sheet backup',S.sheetUrl?'On':'Off · optional')}${r('backup','💾','Backup and restore','Copy all your data, or restore it')}${r('export','📤','Export as spreadsheet','CSV for Sheets or Excel')}${r('importcsv','📥','Import entries','From a CSV')}${r('share','🔗','Share Gullak','Send the download link')}${NATIVE?r('checkupd','⬆️','Version 2.0.'+esc(BUILD),ST.update?'<span style="color:var(--clay);font-weight:600">Update available · 2.0.'+ST.update.n+'</span>':'Check for updates'):''}</div>`}
 
 /* ---------- sheets ---------- */
 function sheet(html){const s=document.getElementById('sh');s.innerHTML=`<div class="sheet" role="dialog">${html}</div>`;s.classList.add('show')}
@@ -460,6 +460,17 @@ function sheetExport(){const rows=[['Date','Item','Amount','Type','Category','So
 function sheetShare(){const a=releasesUrl(),w=siteUrl();sheet(shTitle('Share Gullak')+`<div class="m" style="margin-bottom:10px">Everyone gets their own copy. Their data stays on their phone.</div>${a?`<div class="lbl" style="margin-top:0">Android app</div><div class="tile pad m" style="word-break:break-all">${esc(a)}</div><button class="btn" data-a="sharecopy" data-t="${esc(a)}" style="margin-top:8px">${I('copy',18)} Copy Android link</button>`:''}<div class="lbl">iPhone or browser</div><div class="tile pad m" style="word-break:break-all">${esc(w)}</div><button class="btn ghost" data-a="sharecopy" data-t="${esc(w)}" style="margin-top:8px">${I('copy',18)} Copy web link</button>`)}
 function sheetSheet(){const S=ST.settings;sheet(shTitle('Google Sheet backup')+`<div class="m" style="line-height:1.5;margin-bottom:10px">Optional. Copies your data to a Google Sheet you own. Follow SETUP-SHEET.md on Gullak’s GitHub page, then paste the web app link.</div><input id="shurl" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(S.sheetUrl||'')}"><div class="err" id="sherr"></div><button class="btn" data-a="sheetsave">Save</button>${S.sheetUrl?`<button class="btn ghost" data-a="syncnow" style="margin-top:8px">Back up now</button>`:''}`)}
 function sheetImport(){sheet(shTitle('Import entries')+`<div class="m" style="margin-bottom:8px">Paste a CSV (Date, Item, Amount, Type, Category…). Entries already here are skipped.</div><textarea id="csvin" rows="7" style="font-size:12px;font-family:monospace"></textarea><div class="err" id="csverr"></div><button class="btn" data-a="csvimport">Import</button>`)}
+
+function sheetUpdate(){const u=ST.update;if(!u)return;sheet(shTitle('Update available')+`<div style="margin-bottom:14px"><div class="serif" style="font-size:22px">Gullak 2.0.${u.n}</div><div class="m">You have 2.0.${esc(BUILD)}. Your entries and settings stay as they are.</div></div>
+  <div id="updbox"><button class="btn" data-a="doupdate">${I('send',18,2.4)} Update now</button></div><button class="m" data-a="updbrowser" style="display:block;margin:12px auto 0;text-decoration:underline">Download in the browser instead</button>`)}
+async function doUpdate(){const u=ST.update,box=document.getElementById('updbox');if(!u)return;
+  if(!Updater||!u.apk){openUrl(u.apk||u.url);return}
+  try{const c=await Updater.canInstall();if(!c.allowed){box.innerHTML=`<div class="warnbox" style="margin-bottom:10px">One-time step: Android needs you to let Gullak install its own updates. Tap below, turn on <b>Allow from this source</b>, then come back here.</div><button class="btn" data-a="allowinstall">Open setting</button><button class="btn ghost" data-a="doupdate" style="margin-top:8px">I’ve allowed it, update now</button>`;return}}catch(e){}
+  box.innerHTML=`<div class="m" style="margin-bottom:8px" id="updpct">Downloading… 0%</div><div style="height:10px;border-radius:5px;background:var(--chipbg);overflow:hidden"><div id="updbar" style="height:10px;width:0;background:var(--clay)"></div></div>`;
+  let h;try{h=await Updater.addListener('progress',p=>{const el=document.getElementById('updpct'),b=document.getElementById('updbar');if(p.pct>=0){if(el)el.textContent='Downloading… '+p.pct+'%';if(b)b.style.width=p.pct+'%'}else if(el)el.textContent='Downloading…'});
+    await Updater.download({url:u.apk});const el=document.getElementById('updbox');if(el)el.innerHTML=`<div class="goodbox" style="margin-bottom:8px">Downloaded. Tap <b>Update</b> on the Android screen to install.</div><button class="btn ghost" data-a="doupdate">Open installer again</button>`}
+  catch(e){const el=document.getElementById('updbox');if(el)el.innerHTML=`<div class="warnbox" style="margin-bottom:10px">The download didn’t finish. Check your internet and try again.</div><button class="btn" data-a="doupdate">Try again</button>`}
+  finally{try{h&&h.remove()}catch(e){}}}
 
 /* ---------- welcome ---------- */
 function welcome(){return `<div style="min-height:88vh;display:flex;flex-direction:column;justify-content:center">
@@ -582,8 +593,11 @@ document.addEventListener('click',async ev=>{const sh=document.getElementById('s
   case'ask':await doAsk();break;
   case'revopen':UI.open[d.id]=!UI.open[d.id];render();break;
   case'askclaude':{const t=summaryText(UI.month);try{await navigator.clipboard.writeText(t);toast('Summary copied. Paste it in Claude.')}catch(e){}setTimeout(()=>openUrl('https://claude.ai/new'),600);break}
-  case'update':openUrl(ST.update.url);break;
-  case'checkupd':ST.update=null;toast('Checking…');await checkUpdate();if(!ST.update)toast('You have the latest version');break;
+  case'update':sheetUpdate();break;
+  case'doupdate':await doUpdate();break;
+  case'allowinstall':try{await Updater.openInstallSettings();window._waitInstall=true}catch(e){toast('Open Settings → Apps → Gullak → Install unknown apps')}break;
+  case'updbrowser':openUrl(ST.update.apk||ST.update.url);break;
+  case'checkupd':{sheet(shTitle('Updates')+'<div class="m" style="padding:10px 0 18px">Checking for a new version…</div>');const st=await checkUpdate();if(st=='new')sheetUpdate();else if(st=='latest')sheet(shTitle('Updates')+`<div style="padding:4px 0 14px"><div style="font-weight:600">You’re on the latest version</div><div class="m">Gullak 2.0.${esc(BUILD)}</div></div><button class="btn ghost" data-a="shclose">Done</button>`);else sheet(shTitle('Updates')+'<div class="warnbox" style="margin-bottom:12px">Couldn’t reach GitHub. Check your internet and try again.</div><button class="btn" data-a="checkupd">Try again</button>');break}
   case'share':sheetShare();break;
   case'sharecopy':try{await navigator.clipboard.writeText(d.t);toast('Link copied')}catch(e){toast('Select the link and copy it')}break;
   case'sheet':sheetSheet();break;
@@ -614,7 +628,7 @@ async function takeShared(x){if(!x||!x.data)return;if(!ST.settings.name)return;c
 async function init(){load();render();if(!ST.settings.name)return;runAuto();
   if(NATIVE){listenSms();scanSms();checkUpdate();
     if(ShareIn){try{ShareIn.addListener('shared',x=>takeShared(x));const x=await ShareIn.getShared();if(x&&x.data)takeShared(x)}catch(e){}}
-    if(CApp){CApp.addListener('appStateChange',s=>{if(s.isActive){scanSms();runAuto()}});
+    if(CApp){CApp.addListener('appStateChange',s=>{if(s.isActive){scanSms();runAuto();if(window._waitInstall&&document.getElementById('updbox')){window._waitInstall=false;doUpdate()}}});
       CApp.addListener('backButton',()=>{if(document.getElementById('sh').classList.contains('show')){closeSheet();return}if(OV){if(OV.k=='bill'&&B&&B.stage=='edit'&&B.file&&!B.entryId){B.stage='pick';B.file=null;renderOV();return}closeOV();return}if(UI.tab!='home'){go('home');return}CApp.exitApp()})}}
   else if('serviceWorker' in navigator&&location.protocol=='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{})}
   if(ST.settings.sheetUrl)fetchReviews()}
@@ -664,7 +678,7 @@ function listenSms(){if(!SMS)return;try{SMS.addListener('smsReceived',m=>{const 
 
 /* ===== updates (from v1) ===== */
 /* ---------- updates ---------- */
-async function checkUpdate(){if(!NATIVE||REPO.startsWith('__'))return;try{const r=await fetch('https://api.github.com/repos/'+REPO+'/releases/latest');if(!r.ok)return;const j=await r.json();const n=parseInt(String(j.tag_name||'').replace(/\D/g,''));if(n>parseInt(BUILD)){ST.update={n,url:j.html_url,notes:(j.body||'').split('\n').slice(-3).join(' ').trim()};render()}}catch(e){}}
+async function checkUpdate(){if(REPO.startsWith('__'))return 'dev';try{const r=await fetch('https://api.github.com/repos/'+REPO+'/releases/latest',{cache:'no-store'});if(!r.ok)return 'fail';const j=await r.json();const n=parseInt(String(j.tag_name||'').replace(/\D/g,''));const apk=(j.assets||[]).find(a=>/\.apk$/i.test(a.name));if(n>parseInt(BUILD)){ST.update={n,url:j.html_url,apk:apk?apk.browser_download_url:null};render();return 'new'}ST.update=null;return 'latest'}catch(e){return 'fail'}}
 function openUrl(u){if(CBrowser&&CBrowser.open)CBrowser.open({url:u});else window.open(u,'_blank')}
 function siteUrl(){if(REPO.startsWith('__'))return location.href.split('#')[0];const [o,r]=REPO.split('/');return 'https://'+o.toLowerCase()+'.github.io/'+r+'/'}
 function releasesUrl(){return REPO.startsWith('__')?'':'https://github.com/'+REPO+'/releases/latest'}
