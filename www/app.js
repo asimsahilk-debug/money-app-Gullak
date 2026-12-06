@@ -71,31 +71,35 @@ function srcStats(k){const all=ST.entries.filter(e=>e.t=='i'&&srcOf(e)==k).sort(
 
 /* ---------- Gemini ---------- */
 const GEM='https://generativelanguage.googleapis.com/v1beta/';
-async function pickModel(force){const S=ST.settings;if(S.gemModel&&!force)return S.gemModel;
+async function pickModel(force){const S=ST.settings;if(S.gemModel&&S.gemFast&&!force)return S.gemModel;
   const r=await fetch(GEM+'models?pageSize=200',{headers:{'x-goog-api-key':S.geminiKey}});
   if(r.status==400||r.status==401||r.status==403)throw {code:'badkey'};if(!r.ok)throw {code:'net'};
   const j=await r.json();const names=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace('models/',''));
-  const ver=n=>{const m=n.match(/gemini-(\d+(?:\.\d+)?)/);return m?parseFloat(m[1]):0};
-  let pick=names.filter(n=>/^gemini-\d+(\.\d+)?-flash$/.test(n)).sort((a,b)=>ver(b)-ver(a))[0]
-    ||names.filter(n=>/^gemini-\d+(\.\d+)?-flash(-latest)?$/.test(n)||n=='gemini-flash-latest').sort((a,b)=>ver(b)-ver(a))[0]
-    ||names.filter(n=>/flash/.test(n)&&!/(preview|exp|tts|image|live|audio|embedding|thinking|lite)/.test(n)).sort((a,b)=>ver(b)-ver(a))[0]
-    ||names.filter(n=>/flash/.test(n)&&!/(tts|image|live|audio|embedding)/.test(n)).sort((a,b)=>ver(b)-ver(a))[0];
-  if(!pick)throw {code:'nomodel'};S.gemModel=pick;persist();return pick}
-async function gem(parts,json=true,retry=true){const S=ST.settings;if(!S.geminiKey)throw {code:'nokey'};if(!navigator.onLine)throw {code:'offline'};
-  const model=await pickModel();
-  const r=await fetch(GEM+'models/'+model+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.geminiKey},
-    body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:json?{responseMimeType:'application/json',temperature:0.1}:{temperature:0.5}})});
-  if(r.status==404&&retry){S.gemModel='';await pickModel(true);return gem(parts,json,false)}
-  if(r.status==429)throw {code:'limit'};if(r.status==400){const t=await r.text();if(/API_KEY|api key/i.test(t))throw {code:'badkey'};throw {code:'bad',msg:t.slice(0,200)}}
-  if(r.status==401||r.status==403)throw {code:'badkey'};if(!r.ok)throw {code:'net'};
-  const j=await r.json();const txt=((j.candidates||[])[0]?.content?.parts||[]).map(p=>p.text||'').join('').trim();if(!txt)throw {code:'empty'};
-  if(!json)return txt;const clean=txt.replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'');return JSON.parse(clean)}
-function gemErr(e){const c=e&&e.code;return c=='nokey'?'Add your free Gemini key in Settings first.':c=='badkey'?'Your Gemini key isn’t working. Check it in Settings.':c=='limit'?'Gemini’s free limit is used up for now. Try again in a minute.':c=='offline'?'You’re offline. Connect to the internet and try again.':c=='nomodel'?'No Gemini model found for your key.':'Couldn’t read that. Try again.'}
+  const ver=n=>{const m=n.match(/gemini-(\d+(?:\.\d+)?)/);return m?parseFloat(m[1]):0};const top=a=>a.sort((x,y)=>ver(y)-ver(x))[0];
+  const pick=top(names.filter(n=>/^gemini-\d+(\.\d+)?-flash$/.test(n)))||top(names.filter(n=>/flash/.test(n)&&!/(preview|exp|tts|image|live|audio|embedding|lite)/.test(n)))||top(names.filter(n=>/flash/.test(n)&&!/(tts|image|live|audio|embedding)/.test(n)));
+  const fast=top(names.filter(n=>/^gemini-\d+(\.\d+)?-flash-lite$/.test(n)))||top(names.filter(n=>/flash-lite/.test(n)&&!/(tts|image|live|audio|embedding)/.test(n)))||pick;
+  if(!pick)throw {code:'nomodel'};S.gemModel=pick;S.gemFast=fast;S.gemThink={};persist();return pick}
+/* thinking settings, from least to most: try the quickest the model accepts */
+function thinkOpts(model){if(/gemini-2\./.test(model))return [{thinkingBudget:0},null];if(/lite/.test(model))return [{thinkingLevel:'minimal'},{thinkingLevel:'low'},null];return [{thinkingLevel:'minimal'},{thinkingLevel:'low'},null]}
+async function gem(parts,json=true,opt={},retry=true){const S=ST.settings;if(!S.geminiKey)throw {code:'nokey'};if(!navigator.onLine)throw {code:'offline'};
+  await pickModel();const model=opt.fast?(S.gemFast||S.gemModel):S.gemModel;S.gemThink=S.gemThink||{};
+  const opts=thinkOpts(model);let i=S.gemThink[model]||0;
+  for(;i<opts.length;i++){const gc={temperature:json?0.1:0.5,maxOutputTokens:json?8192:2048};if(json)gc.responseMimeType='application/json';if(opts[i])gc.thinkingConfig=opts[i];
+    const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),opt.timeout||60000);let r;
+    try{r=await fetch(GEM+'models/'+model+':generateContent',{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json','x-goog-api-key':S.geminiKey},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:gc})})}
+    catch(e){clearTimeout(tm);if(e.name=='AbortError')throw {code:'slow'};throw {code:'net'}}clearTimeout(tm);
+    if(r.status==400){const t=await r.text();if(/API_KEY|api key/i.test(t))throw {code:'badkey'};if(/think/i.test(t)&&i<opts.length-1){S.gemThink[model]=i+1;persist();continue}throw {code:'bad',msg:t.slice(0,200)}}
+    if(r.status==404&&retry){S.gemModel='';S.gemFast='';await pickModel(true);return gem(parts,json,opt,false)}
+    if(r.status==429)throw {code:'limit'};if(r.status==401||r.status==403)throw {code:'badkey'};if(r.status>=500)throw {code:'busy'};if(!r.ok)throw {code:'net'};
+    const j=await r.json();const txt=((j.candidates||[])[0]?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('').trim();if(!txt)throw {code:'empty'};
+    if(!json)return txt;const clean=txt.replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'');return JSON.parse(clean)}
+  throw {code:'bad'}}
+function gemErr(e){const c=e&&e.code;return c=='nokey'?'Add your free Gemini key in Settings first.':c=='badkey'?'Your Gemini key isn’t working. Check it in Settings.':c=='limit'?'Gemini’s free limit is used up for now. Try again in a minute.':c=='offline'?'You’re offline. Connect to the internet and try again.':c=='nomodel'?'No Gemini model found for your key.':c=='slow'?'Gemini is taking too long right now. Try again, or try a clearer, smaller screenshot.':c=='busy'?'Gemini is busy right now. Try again in a moment.':'Couldn’t read that. Try again.'}
 function catKeysText(){const e=allCats('e'),i=allCats('i');return 'Expense categories: '+Object.entries(e).map(([k,c])=>k+'='+c[0]).join(', ')+'. Income categories: '+Object.entries(i).map(([k,c])=>k+'='+c[0]).join(', ')+'.'}
 
 /* ---------- files ---------- */
 function readAsDataURL(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(file)})}
-async function shrinkImage(dataUrl,max=1800,q=.82){const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=dataUrl});
+async function shrinkImage(dataUrl,max=1600,q=.8){const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=dataUrl});
   const sc=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q)}
 async function fileToBill(file){const mime=file.type||'';if(/pdf/.test(mime)){if(file.size>15e6)throw {code:'big'};const d=await readAsDataURL(file);return {mime:'application/pdf',data:d.split(',')[1],name:file.name}}
   if(!/^image\//.test(mime))throw {code:'type'};const d=await shrinkImage(await readAsDataURL(file));return {mime:'image/jpeg',data:d.split(',')[1],preview:d,name:file.name}}
@@ -241,7 +245,7 @@ ${compactData()}`}]);
 async function doAsk(){const el=document.getElementById('ask');const q=(el&&el.value||'').trim();if(!q){toast('Type a question first');return}if(!ST.settings.geminiKey){sheetKey();return}
   busy='ask';ST._q=q;render();try{const a=await gem([{text:`You answer questions about ${ST.settings.name||'the user'}'s own money in the Gullak app. Use ONLY the data below; if it can't answer, say what's missing. Be short (2-5 sentences or a small list), exact with numbers, rupees with Indian formatting. Hinglish questions are fine; answer in the language asked.
 ${compactData()}
-Question: ${q}`}],false);ST.qa.push({q,a,at:Date.now()});persist()}catch(e){toast(gemErr(e))}busy=false;render()}
+Question: ${q}`}],false,{timeout:60000});ST.qa.push({q,a,at:Date.now()});persist()}catch(e){toast(gemErr(e))}busy=false;render()}
 function summaryText(m){const D=monthData(m),E=earnData(m);const keys=Object.keys(D.byCat).sort((a,b)=>D.byCat[b]-D.byCat[a]);
   return `Review my spending for ${mName(m)} like an honest, practical money mentor. I'm in India; amounts are in rupees.\n\nBudget ₹${D.budget} | Spent ₹${Math.round(D.spent)} | Earned ₹${Math.round(E.total)} (${E.list.map(s=>s.name+' ₹'+Math.round(s.amt)).join(', ')||'none'}) | Saved ₹${Math.round(D.saved)}\nWants: ${D.spent?Math.round(D.want/D.spent*100):0}% | No-spend days: ${D.noSpend} of ${D.elapsed}\nBy category: ${keys.map(k=>cat(k)[0]+' ₹'+Math.round(D.byCat[k])).join('; ')||'none'}\nBiggest: ${D.ex.slice().sort((a,b)=>b.a-a.a).slice(0,8).map(e=>e.n+' ₹'+e.a).join('; ')||'none'}\n\nTell me what went well, what hurt, and ONE rule for next month.`}
 
@@ -303,7 +307,7 @@ function billView(){const key=!!ST.settings.geminiKey;let h=`<div class="hd"><bu
     if(!key)h+=`<div class="tile pad"><div style="font-weight:600;margin-bottom:4px">✨ Turn on free bill reading</div><div class="m" style="line-height:1.5;margin-bottom:10px">Gullak uses Google Gemini to read every item and price. It’s free and takes about 2 minutes to set up.</div><button class="btn" data-a="keysetup">Set up Gemini</button><button class="m" data-a="billmanual" style="display:block;margin:10px auto 0;text-decoration:underline">Or add items by hand</button></div>`;
     else h+=`<button class="m" data-a="billmanual" style="display:block;margin:4px auto;text-decoration:underline">Add items by hand instead</button>`;
     return h}
-  if(B.stage=='reading')return h+`<div class="tile pad r" style="gap:14px">${B.file&&B.file.preview?`<img class="thumb" src="${B.file.preview}" alt="">`:'<span class="ic" style="width:64px;height:64px;font-size:30px;background:var(--chipbg)">📄</span>'}<div class="f1"><div style="font-weight:600">Reading your bill…</div><div class="m">Gemini is finding every item and price. This takes a few seconds.</div></div></div><button class="btn ghost" data-a="billcancel" style="margin-top:14px">Cancel</button>`;
+  if(B.stage=='reading')return h+`<div class="tile pad r" style="gap:14px">${B.file&&B.file.preview?`<img class="thumb" src="${B.file.preview}" alt="">`:'<span class="ic" style="width:64px;height:64px;font-size:30px;background:var(--chipbg)">📄</span>'}<div class="f1"><div style="font-weight:600">Reading your bill…</div><div class="m">Gemini is finding every item and price. <span id="rdsec"></span></div></div></div><button class="btn ghost" data-a="billcancel" style="margin-top:14px">Cancel</button>`;
   const R=B.res,its=R.items,fees=R.fees;const itemsT=sum(its,i=>+i.p||0),feesT=sum(fees,x=>+x.p||0),calc=Math.round((itemsT+feesT)*100)/100;const billT=+R.billTotal||0;
   const match=!billT||Math.abs(calc-billT)<=1;const total=match?(billT||calc):(B.use=='bill'?billT:calc);B.total=total;
   h+=`<div class="clay" style="padding:14px 16px;border-bottom:5px solid var(--clayD);margin-bottom:4px"><div class="dots"></div><div class="r sb" style="position:relative"><button data-a="billmeta" style="text-align:left" class="f1"><div class="lt ell" style="font-size:12px">${esc(R.store||'Bill')} · ${pd(B.date).toLocaleString('en-IN',{day:'numeric',month:'short'})}${B.file?' · read by Gemini':''} ✎</div><div class="serif" style="font-size:30px">${f(total)}</div></button>
@@ -322,12 +326,12 @@ function billView(){const key=!!ST.settings.geminiKey;let h=`<div class="hd"><bu
 function bindBill(){document.querySelectorAll('input[data-bill]').forEach(inp=>inp.addEventListener('change',async ev=>{const fl=ev.target.files[0];if(!fl)return;await startBill(fl)}))}
 async function startBill(fileOrObj){try{B.file=fileOrObj.data?fileOrObj:await fileToBill(fileOrObj)}catch(e){B.stage='error';B.err=e.code=='big'?'That PDF is too big. Use one under 15 MB.':e.code=='type'?'That file type isn’t supported. Use a photo, screenshot or PDF.':'Couldn’t open that file.';renderOV();return}
   if(!ST.settings.geminiKey){B.stage='pick';renderOV();sheetKey();return}readBill()}
-async function readBill(){B.stage='reading';renderOV();const my=B.file;
+async function readBill(){B.stage='reading';renderOV();const my=B.file;const t0=Date.now();const tick=setInterval(()=>{const el=document.getElementById('rdsec');if(!el||B.stage!='reading'){clearInterval(tick);return}el.textContent=Math.round((Date.now()-t0)/1000)+'s'},1000);
   try{const j=await gem([{text:`You read shopping bills, invoices and order screenshots from India (Blinkit, Zepto, Swiggy Instamart, BigBasket, Amazon, Flipkart, restaurants, Swiggy/Zomato orders, pharmacies, kirana bills). Today is ${today()}.
 Return JSON only: {"store": string, "date": "YYYY-MM-DD" or null, "bill_total": number (final amount actually paid, rupees), "kind": "grocery"|"restaurant"|"shopping"|"pharmacy"|"other",
 "items":[{"name": short clean product name with pack size if shown, "qty": number, "price": number (total charged for this line in rupees after item discounts), "group": one of dairy, fruitveg, staples, snacks, drinks, frozen, meat, bakery, household, personal, baby, pharmacy, food, other}],
 "fees":[{"name": e.g. "Delivery fee", "Handling fee", "Small cart fee", "Tip", "Taxes", "Coupon discount", "amount": number (negative for discounts)}]}
-Rules: never list the subtotal, grand total, MRP savings or payment lines as items. If a line shows MRP and a lower selling price, use the price charged. Restaurant dishes use group "food". If nothing is readable, return empty items.`},{inline_data:{mime_type:my.mime,data:my.data}}]);
+Rules: never list the subtotal, grand total, MRP savings or payment lines as items. If a line shows MRP and a lower selling price, use the price charged. Restaurant dishes use group "food". If nothing is readable, return empty items.`},{inline_data:{mime_type:my.mime,data:my.data}}],true,{fast:true,timeout:my.mime=='application/pdf'?60000:40000});
     if(B.file!==my||B.stage!='reading')return;
     const items=(j.items||[]).filter(i=>i&&i.name).map(i=>({id:uid('i'),n:String(i.name).slice(0,80),q:+i.qty||1,p:Math.round((+i.price||0)*100)/100,g:IG[i.group]?i.group:'other'}));
     const fees=(j.fees||[]).filter(x=>x&&x.name&&+x.amount).map(x=>({id:uid('f'),n:String(x.name).slice(0,40),p:Math.round(+x.amount*100)/100}));
@@ -368,7 +372,7 @@ async function typeRead(){const tx=document.getElementById('tx');T.text=(tx&&tx.
   try{const j=await gem([{text:`Turn this note about money into separate entries. It may be Hindi, Hinglish or English. Today is ${today()}.
 Return JSON {"entries":[{"name": short Title Case name, "amount": number in rupees, "type": "expense"|"income", "category": category key, "days_ago": 0 for today, 1 for yesterday or "kal" (when past tense), 2 for "parso", "need_or_want": "Need"|"Want"}]}.
 ${catKeysText()} Restaurants, Swiggy, Zomato, lunch or dinner outside = eat. Auto, Ola, Uber, Rapido, petrol, metro = travel. Milk, vegetables, Blinkit, Zepto = food.
-Note: """${T.text}"""`}]);
+Note: """${T.text}"""`}],true,{fast:true,timeout:25000});
     T.rows=(j.entries||[]).filter(e=>+e.amount>0).map(e=>{const inc=e.type=='income';const cc=allCats(inc?'i':'e');return {id:uid('r'),n:String(e.name||'Entry').slice(0,60),a:+e.amount,t:inc?'i':'e',c:cc[e.category]?e.category:(inc?'client':guessCat(e.name)||'other'),off:Math.max(0,Math.min(30,+e.days_ago||0)),nw:e.need_or_want=='Want'?'Want':'Need',s:inc?guessSource(e.name):null}})}
   catch(e){T.rows=localParse(T.text);toast(gemErr(e)+' Used the simple reader instead.')}T.stage='done';renderOV()}
 async function typeSave(){const n=T.rows.length;let i=0;for(const r of T.rows){const d=ymd(new Date(Date.now()-r.off*864e5));const o={n:r.n,a:r.a,c:r.c,t:r.t,date:d,month:d.slice(0,7),src:'Typed',created:Date.now()+i++};
@@ -402,7 +406,7 @@ function loansView(){const open=ST.loans.filter(l=>!l.settled);const owed=sum(op
 function settingsView(){const S=ST.settings;const r=(a,ic,t,s,bg='var(--chipbg)')=>`<button class="row" data-a="${a}"><span class="ic" style="background:${bg}">${ic}</span><div class="f1"><div>${t}</div>${s?`<div class="m ell">${s}</div>`:''}</div>${I('fwd',17)}</button>`;
   const open=ST.loans.filter(l=>!l.settled);const act=ST.subs.filter(s=>s.active!==false).length;
   return `<div class="hd"><button class="round" data-a="close" aria-label="Back">${I('back',18)}</button><span class="serif" style="font-size:19px">Settings</span><span style="width:38px"></span></div>
-  <div class="cap" style="margin-bottom:7px">AI bill reading</div><div class="tile pad" style="margin-bottom:14px"><div class="r sb"><div class="r"><span class="ic" style="background:#E6F1FB">✨</span><div><div>Google Gemini</div><div class="m" style="${S.geminiKey?'color:var(--good)':''}">${S.geminiKey?'Connected · free'+(S.gemModel?' · '+esc(S.gemModel):''):'Not set up'}</div></div></div><button class="chip" data-a="keysetup">${S.geminiKey?'Change':'Set up'}</button></div>
+  <div class="cap" style="margin-bottom:7px">AI bill reading</div><div class="tile pad" style="margin-bottom:14px"><div class="r sb"><div class="r"><span class="ic" style="background:#E6F1FB">✨</span><div><div>Google Gemini</div><div class="m" style="${S.geminiKey?'color:var(--good)':''}">${S.geminiKey?'Connected · free'+(S.gemFast?' · bills: '+esc(S.gemFast):''):'Not set up'}</div></div></div><button class="chip" data-a="keysetup">${S.geminiKey?'Change':'Set up'}</button></div>
   <div class="m" style="margin-top:9px;line-height:1.5;font-size:11.5px">Only the bills, typed notes and questions you send go to Google, plus the spending numbers a review or question needs. On the free tier Google may use them to improve its products. Everything else stays on your phone.</div></div>
   <div class="cap" style="margin-bottom:7px">Money</div><div class="tile list" style="margin-bottom:14px">
   ${r('name','👤','Your name',esc(S.name))}${r('budget','💰','Monthly budget',f(S.budget))}${r('sources','💼','Income sources',(S.sources||[]).map(s=>esc(s.name)).join(', ')||'None yet','#EAF3DE')}${r('subs','🔁','Subscriptions',act+' active')}${r('loans','🤝','Lent and borrowed',open.length?f(sum(open.filter(l=>l.dir=='lent')))+' owed to you':'Nothing open','#FAEEDA')}${r('cats','🏷️','Categories and limits',Object.keys(S.limits||{}).filter(k=>+S.limits[k]).length+' limits set','#EEEDFE')}</div>
@@ -586,9 +590,9 @@ document.addEventListener('click',async ev=>{const sh=document.getElementById('s
   case'loandel':if(d.ok){closeSheet();await del('loans',d.id);toast('Deleted')}else{d.ok=1;b.textContent='Tap again to delete'}break;
   case'keysetup':sheetKey();break;
   case'openkey':openUrl('https://aistudio.google.com/apikey');break;
-  case'keysave':{const v=document.getElementById('gk').value.trim();const er=document.getElementById('gkerr');if(!v){er.textContent='Paste your key first';return}const old=S.geminiKey,om=S.gemModel;S.geminiKey=v;S.gemModel='';b.textContent='Testing…';
+  case'keysave':{const v=document.getElementById('gk').value.trim();const er=document.getElementById('gkerr');if(!v){er.textContent='Paste your key first';return}const old=S.geminiKey,om=S.gemModel;S.geminiKey=v;S.gemModel='';S.gemFast='';b.textContent='Testing…';
     try{await pickModel(true);persist();closeSheet();render();renderOV();toast('Gemini connected ✓')}catch(e){S.geminiKey=old;S.gemModel=om;er.textContent=e.code=='badkey'?'That key didn’t work. Copy it again from AI Studio.':e.code=='nomodel'?'Key works, but no Gemini Flash model is available on it.':'Couldn’t reach Google. Check your internet.';b.textContent='Save and test'}break}
-  case'keydel':S.geminiKey='';S.gemModel='';persist();closeSheet();render();renderOV();toast('Key removed');break;
+  case'keydel':S.geminiKey='';S.gemModel='';S.gemFast='';persist();closeSheet();render();renderOV();toast('Key removed');break;
   case'review':await doReview();break;
   case'ask':await doAsk();break;
   case'revopen':UI.open[d.id]=!UI.open[d.id];render();break;
